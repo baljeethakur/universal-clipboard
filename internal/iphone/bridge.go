@@ -119,7 +119,7 @@ func runBridge(ctx context.Context, id string, wifi bool, port, limit int, image
 		if err != nil {
 			return "", nil, revision{}, err
 		}
-		mime, data := snap.image()
+		mime, data := snap.image(limit)
 		return mime, data, snap.revision, nil
 	}
 	return syncText(ctx, boardClient(conn, client), resolve, events, fmt.Sprintf("http://127.0.0.1:%d", port), limit, images)

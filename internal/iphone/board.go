@@ -6,6 +6,7 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
+	"image/color"
 	"image/png"
 	"net"
 	"slices"
@@ -111,7 +112,7 @@ func (s snapshot) firstImageUTI() string {
 	return ""
 }
 
-func (s snapshot) image() (string, []byte) {
+func (s snapshot) image(limit int) (string, []byte) {
 	for _, raw := range s.items {
 		item, _ := raw.(dict)
 		data, _ := item["data"].(dict)
@@ -119,15 +120,15 @@ func (s snapshot) image() (string, []byte) {
 			entry, _ := data[t.uti].(dict)
 			b, _ := entry["data"].([]byte)
 			if len(b) > 0 {
-				return normalizeImage(t.mime, b)
+				return normalizeImage(t.mime, b, limit)
 			}
 		}
 	}
 	return "", nil
 }
 
-func normalizeImage(mime string, data []byte) (string, []byte) {
-	if mime == "image/png" {
+func normalizeImage(mime string, data []byte, limit int) (string, []byte) {
+	if mime == "image/png" && (limit <= 0 || len(data) <= limit) {
 		return mime, data
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
@@ -141,11 +142,45 @@ func normalizeImage(mime string, data []byte) (string, []byte) {
 	if mime == "image/jpeg" {
 		img = applyOrientation(img, jpegOrientation(data))
 	}
-	var buf bytes.Buffer
-	if png.Encode(&buf, img) != nil {
+	encoded, ok := encodePNGFitting(img, limit)
+	if !ok {
 		return mime, data
 	}
-	return "image/png", buf.Bytes()
+	return "image/png", encoded
+}
+
+func encodePNGFitting(img image.Image, limit int) ([]byte, bool) {
+	bounds := img.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	for scale := 1.0; scale >= 0.1; scale *= 0.75 {
+		scaled := img
+		if scale < 1.0 {
+			scaled = scaleImage(img, max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale)))
+		}
+		var buf bytes.Buffer
+		encoder := png.Encoder{CompressionLevel: png.BestCompression}
+		if encoder.Encode(&buf, scaled) != nil {
+			return nil, false
+		}
+		if limit <= 0 || buf.Len() <= limit {
+			return buf.Bytes(), true
+		}
+	}
+	return nil, false
+}
+
+func scaleImage(img image.Image, width, height int) image.Image {
+	bounds := img.Bounds()
+	srcWidth, srcHeight := bounds.Dx(), bounds.Dy()
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		srcY := bounds.Min.Y + min(srcHeight-1, int((float64(y)+0.5)*float64(srcHeight)/float64(height)))
+		for x := 0; x < width; x++ {
+			srcX := bounds.Min.X + min(srcWidth-1, int((float64(x)+0.5)*float64(srcWidth)/float64(width)))
+			dst.Set(x, y, color.RGBAModel.Convert(img.At(srcX, srcY)))
+		}
+	}
+	return dst
 }
 
 func jpegOrientation(data []byte) int {
