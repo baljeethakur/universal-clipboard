@@ -221,6 +221,14 @@ func syncText(ctx context.Context, request requestFunc, resolve resolveFunc, eve
 			if len(payload) > 0 && len(payload) <= limit {
 				if err := client.PushImage(ctx, mime, payload); err != nil {
 					log.Printf("iPhone image not accepted by daemon (is it started with --images?): %v", err)
+					if failedRevision == info.revision {
+						failures++
+					} else {
+						failedRevision, failures = info.revision, 1
+					}
+					if failures < 3 {
+						seen = previous
+					}
 					continue
 				}
 				log.Printf("sent iPhone image to desktop: %s %d bytes", mime, len(payload))

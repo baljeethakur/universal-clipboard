@@ -224,6 +224,9 @@ func exifOrientation(tiff []byte) int {
 	default:
 		return 1
 	}
+	if order(tiff[4:8]) > uint32(len(tiff)) {
+		return 1
+	}
 	off := int(order(tiff[4:8]))
 	if off+2 > len(tiff) {
 		return 1
